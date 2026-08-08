@@ -1,62 +1,58 @@
-# StellarCrop Indexer
+# ProofMint Indexer
 
-Chain data ingestion service for StellarCrop.
+Contract event indexer for the ProofMint credential registry. Ingests Stellar RPC events into PostgreSQL projections.
 
-This repo tracks Stellar/Soroban activity relevant to receipt lifecycle events and persists normalized records for API consumption.
-
-## Responsibilities
-
-- Poll Stellar RPC and track ledger progression
-- Ingest receipt contract events
-- Decode and normalize lifecycle events
-- Persist checkpoints and replay safely on restart
-
-## Tech Stack
-
-- Node.js + TypeScript
-- Stellar RPC client
-- PostgreSQL
-
-## Local Development
+## Setup
 
 ```bash
 npm install
-cp .env.example .env
+```
+
+Create a `.env` file:
+
+```env
+DATABASE_URL=postgresql://localhost:5432/proofmint
+STELLAR_RPC_URL=https://soroban-testnet.stellar.org
+STELLAR_NETWORK=testnet
+PROOFMINT_CONTRACT_ID=C...
+INDEXER_POLL_INTERVAL_MS=10000
+INDEXER_START_LEDGER=0
+```
+
+Run schema migrations:
+
+```bash
+psql $DATABASE_URL < schema.sql
+```
+
+Start the indexer:
+
+```bash
 npm run dev
 ```
 
-## Current Scope
+## Schema
 
-Implemented:
-- RPC connectivity
-- Latest-ledger polling
-- Checkpoint persistence when DB is configured
+| Table | Purpose |
+|-------|---------|
+| `credential_events` | Immutable append-only event log |
+| `credentials` | Materialized credential state |
+| `issuers` | Issuer registration state |
+| `indexer_checkpoints` | Last processed ledger for resume |
 
-Pending:
-- Receipt contract event ingestion
-- Event decoding and upsert pipelines
-- Retry/backoff + resilient checkpoint resume
+## Behavior
 
-## Environment
+- Polls RPC events filtered by contract ID.
+- Inserts events idempotently using a unique constraint on (contract_id, ledger, tx_hash, event_index).
+- Updates credential and issuer projections in the same transaction as event insertion.
+- Advances checkpoint only after all events through that ledger are processed.
+- Serializes ticks to prevent overlapping event processing.
+- Uses exponential backoff on RPC or database errors.
 
-See `.env.example` for:
-- `STELLAR_RPC_URL`
-- `STELLAR_NETWORK_PASSPHRASE`
-- `RECEIPT_CONTRACT_ID`
-- `DATABASE_URL`
-- `POLL_INTERVAL_MS`
+## Replay / Rebuild
 
-## Contribution Tracks
+Set `INDEXER_START_LEDGER` to an earlier ledger (or the deployment ledger) to re-ingest from that point. Existing events are skipped due to the unique constraint.
 
-- Build event fetcher for `RECEIPT_CONTRACT_ID`
-- Implement event decoders for issue/transfer/redeem
-- Create idempotent write model for `receipts` and `receipt_events`
-- Add observability (structured logs + metrics)
-- Add integration tests with fixture ledgers
+## License
 
-## Related Repositories
-
-- `stellarcrop-contracts`
-- `stellarcrop-api`
-- `stellarcrop-shared`
-- `stellarcrop-web`
+Apache-2.0
